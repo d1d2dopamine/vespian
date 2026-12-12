@@ -48,6 +48,10 @@ Russian notes: [1](docs/STAGE1-RU.txt), [2](docs/STAGE2-RU.txt), [3](docs/STAGE3
 
 </details>
 
+## Contributing
+
+Start with [the project guide](AGENTS.md) for the source map and quick checks.
+
 ## License
 
 [GNU General Public License, version 3 or later](LICENSE). Vespian is a hobby project, not a medical device.
