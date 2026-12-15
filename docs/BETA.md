@@ -63,3 +63,11 @@ gets reported, a wrong bedtime gets believed.
 - [ ] Nothing in the app claims to diagnose, treat or measure anything medical.
 - [ ] `LICENSE` is present and the README says GPLv3 or later.
 - [ ] Known gaps in the README match what is actually missing.
+
+### Verify drink undo after 04:00
+
+Undo in the journal removes the last drink of that type logged since the
+04:00 start of the journal day, even if its drinking time was edited to
+before 04:00. If today's count has no matching timed entry, Undo reduces
+the count without removing a drink logged on an earlier day. Run
+`python3 tools/test-drink-reset.py` for the synthetic SQLite checks.

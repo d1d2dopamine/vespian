@@ -804,8 +804,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                     val next = mugs - 1
                     mugs = next
                     scope.launch {
-                        saveAnswer(context, next, null)
-                        dropLastSip(context, Sip.KIND_COFFEE)
+                        undoDrink(context, Sip.KIND_COFFEE)
                         lastSip = null
                         onChanged()
                     }
@@ -854,8 +853,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                         val next = cans - 1
                         cans = next
                         scope.launch {
-                            saveAnswer(context, null, null, cans = next)
-                            dropLastSip(context, Sip.KIND_CAN)
+                            undoDrink(context, Sip.KIND_CAN)
                             lastSip = null
                             onChanged()
                         }
@@ -908,8 +906,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                         val next = doses - 1
                         doses = next
                         scope.launch {
-                            saveAnswer(context, null, null, alcohol = next)
-                            dropLastSip(context, Sip.KIND_ALCOHOL)
+                            undoDrink(context, Sip.KIND_ALCOHOL)
                             lastSip = null
                             onChanged()
                         }
@@ -1208,12 +1205,33 @@ private suspend fun moveSip(context: Context, sip: Sip, minutesAgo: Int, slack: 
         moved
     }
 
-// Undo pairs with the count: the drink the last tap added is the drink removed.
-private suspend fun dropLastSip(context: Context, kind: Int) {
+// Keep the count and its timed entry in the same journal day and transaction.
+private suspend fun undoDrink(context: Context, kind: Int) {
+    val now = System.currentTimeMillis()
     withContext(Dispatchers.IO) {
-        val dao = Db.get(context).sips()
-        runCatching { dao.lastLogged(kind)?.let { dao.delete(it) } }
+        val db = Db.get(context)
+        db.withTransaction {
+            val answers = db.answers()
+            val existing = answers.byDate(Commands.dayKey(now)) ?: return@withTransaction
+            val count = when (kind) {
+                Sip.KIND_COFFEE -> existing.mugs
+                Sip.KIND_CAN -> existing.cans
+                Sip.KIND_ALCOHOL -> existing.alcohol
+                else -> return@withTransaction
+            } ?: return@withTransaction
+            if (count <= 0) return@withTransaction
+            answers.put(
+                existing.copy(
+                    mugs = if (kind == Sip.KIND_COFFEE) count - 1 else existing.mugs,
+                    cans = if (kind == Sip.KIND_CAN) count - 1 else existing.cans,
+                    alcohol = if (kind == Sip.KIND_ALCOHOL) count - 1 else existing.alcohol,
+                    at = now,
+                )
+            )
+            db.sips().undoLastLoggedBetween(Drinks.dayStart(now), now, kind)
+        }
         Engine.invalidate()
+        Commands.refitSoon(context, force = true)
     }
 }
 

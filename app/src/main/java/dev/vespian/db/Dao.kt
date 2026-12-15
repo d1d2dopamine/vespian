@@ -1,7 +1,6 @@
 package dev.vespian.db
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -124,9 +123,6 @@ interface SipDao {
     @Update
     suspend fun update(sip: Sip)
 
-    @Delete
-    suspend fun delete(sip: Sip)
-
     /** Every drink in a window, oldest first. Used to decay each dose. */
     @Query("SELECT * FROM sips WHERE at >= :from AND at < :to ORDER BY at ASC")
     suspend fun between(from: Long, to: Long): List<Sip>
@@ -135,14 +131,9 @@ interface SipDao {
     @Query("SELECT * FROM sips WHERE at >= :from AND kind = :kind ORDER BY at ASC")
     suspend fun since(from: Long, kind: Int): List<Sip>
 
-    /**
-     * The most recently logged drink of one kind, by when the button was
-     * pressed rather than by when the drink happened. "I meant an hour ago"
-     * always refers to the last thing tapped, even if an earlier drink has
-     * already been backdated past it.
-     */
-    @Query("SELECT * FROM sips WHERE kind = :kind ORDER BY loggedAt DESC LIMIT 1")
-    suspend fun lastLogged(kind: Int): Sip?
+    /** Undo the last tap from this journal day, regardless of its corrected time. */
+    @Query("DELETE FROM sips WHERE id = (SELECT id FROM sips WHERE loggedAt >= :from AND loggedAt <= :through AND kind = :kind ORDER BY loggedAt DESC, id DESC LIMIT 1)")
+    suspend fun undoLastLoggedBetween(from: Long, through: Long, kind: Int)
 
     @Query("SELECT COUNT(*) FROM sips WHERE at >= :from AND kind = :kind")
     suspend fun countSince(from: Long, kind: Int): Int

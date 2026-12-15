@@ -40,8 +40,43 @@ class DrinkResetTest(unittest.TestCase):
         method = 'clearLoggedBetween' if 'fun clearLoggedBetween(' in DAO else 'clearSince'
         self.db.execute(query(method), {'from': at(4), 'through': at(5, 1), 'kind': kind})
 
+    def undo(self, kind=0):
+        params = {'from': at(4), 'through': at(5, 1), 'kind': kind}
+        if 'fun undoLastLoggedBetween(' in DAO:
+            self.db.execute(query('undoLastLoggedBetween'), params)
+        else:
+            row = self.db.execute(query('lastLogged'), params).fetchone()
+            if row is not None:
+                self.db.execute('DELETE FROM sips WHERE id = ?', (row[0],))
+
     def rows(self):
         return self.db.execute('SELECT at, loggedAt, kind, slackMinutes FROM sips ORDER BY id').fetchall()
+
+    def test_undo_with_only_a_prior_timed_drink_keeps_it(self):
+        # A current day may have an aggregate-only count (e.g. legacy history).
+        # Undoing it must not remove the previous day's timed entry.
+        prior = (at(3, 45), at(3, 45), 0, 0)
+        self.add(*prior)
+        self.undo()
+        self.assertEqual(self.rows(), [prior])
+
+    def test_undo_removes_last_tap_even_if_its_effective_time_is_earlier(self):
+        first = (at(4, 10), at(4, 10), 0, 0)
+        other = (at(4, 30), at(4, 30), 1, 0)
+        self.add(*first)
+        self.add(at(2, 30), at(5), slack=60)
+        self.add(*other)
+        self.undo()
+        self.assertEqual(self.rows(), [first, other])
+
+    def test_undo_excludes_future_taps_and_breaks_same_millisecond_ties(self):
+        first = (at(4, 30), at(5, 1), 0, 30)
+        future = (at(5, 1), at(5, 1) + 1, 0, 0)
+        self.add(*first)
+        self.add(at(2, 30), at(5, 1), slack=60)
+        self.add(*future)
+        self.undo()
+        self.assertEqual(self.rows(), [first, future])
 
     def test_corrected_drink_is_removed_even_before_the_journal_day(self):
         self.add(at(2, 30), at(5), slack=60)  # 05:00 tap, then "2+ hours ago"
