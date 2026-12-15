@@ -1,6 +1,7 @@
 package dev.vespian.export
 
 import android.content.Context
+import androidx.room.withTransaction
 import dev.vespian.BuildConfig
 import dev.vespian.Prefs
 import dev.vespian.db.Answer
@@ -42,6 +43,7 @@ object Backup {
     const val FORMAT_VERSION = 1
 
     private const val FORMAT = "vespian-backup"
+    private const val LIGHT_RESTORE_BATCH = 512
 
     /** What a restore actually put back, so the screen can report facts. */
     class Report(
@@ -204,10 +206,8 @@ object Backup {
     /**
      * Writes a backup back into the database.
      *
-     * Rows are merged, not wiped: every table is keyed, so a restored row
-     * replaces the row with the same key and leaves the rest alone. That way
-     * restoring an old copy onto a running install cannot delete the nights
-     * recorded since.
+     * Restore does not wipe tables. Stable keys replace matching rows. Timed
+     * drinks and light measurements merge by saved fields, not by local row IDs.
      *
      * The bot token is not in the file and is never touched here.
      */
@@ -263,20 +263,29 @@ object Backup {
         // Absent in files written before drinks carried times. An empty list is
         // the truthful reading of that: those days were logged as counts only.
         val sips = root.optJSONArray("sips") ?: JSONArray()
-        var sipCount = 0
-        for (i in 0 until sips.length()) {
-            val o = sips.optJSONObject(i) ?: continue
-            val at = o.optLong("at")
-            if (at <= 0L) continue
-            db.sips().put(
-                Sip(
+        val sipCount = if (sips.length() == 0) 0 else db.withTransaction {
+            val dao = db.sips()
+            // Match each existing row only once. If a backup contained two
+            // identical drinks, it must still restore both on an empty install.
+            val remaining = mutableMapOf<Sip, Int>()
+            var count = 0
+            for (i in 0 until sips.length()) {
+                val o = sips.optJSONObject(i) ?: continue
+                val at = o.optLong("at")
+                if (at <= 0L) continue
+                val sip = Sip(
                     at = at,
                     loggedAt = o.optLong("loggedAt", at),
                     kind = o.optInt("kind", Sip.KIND_COFFEE),
                     slackMinutes = o.optInt("slackMinutes", 0),
                 )
-            )
-            sipCount++
+                val matches = remaining.getOrPut(sip) {
+                    dao.countBackupMatches(sip.at, sip.loggedAt, sip.kind, sip.slackMinutes)
+                }
+                if (matches == 0) dao.put(sip) else remaining[sip] = matches - 1
+                count++
+            }
+            count
         }
 
         // Absent in older files, which simply had nowhere to put a nap.
@@ -311,20 +320,7 @@ object Backup {
         }
         if (hrRows.isNotEmpty()) db.hr().put(hrRows.toList())
 
-        val light = root.optJSONArray("light") ?: JSONArray()
-        for (i in 0 until light.length()) {
-            val row = light.optJSONArray(i) ?: continue
-            db.light().put(
-                LightSample(
-                    at = row.optLong(0),
-                    lux = row.optDouble(1, 0.0).toFloat(),
-                    screenOn = row.optInt(2) == 1,
-                    kind = row.optInt(3, LightSample.KIND_OK),
-                    screenMs = row.optLong(4),
-                    brightness = row.optInt(5, -1),
-                )
-            )
-        }
+        val lightCount = restoreLight(db, root.optJSONArray("light"))
 
         val meta = root.optJSONObject("meta") ?: JSONObject()
         val keys = meta.keys()
@@ -370,13 +366,71 @@ object Backup {
             nights = nights.length(),
             answers = answers.length(),
             hr = hr.length(),
-            light = light.length(),
+            light = lightCount,
             meta = metaCount,
             model = model != null,
             sips = sipCount,
             naps = napCount,
         )
     }
+
+    private suspend fun restoreLight(db: Db, light: JSONArray?): Int {
+        if (light == null || light.length() == 0) return 0
+        // At most one map entry per distinct reading in the file; the
+        // database is read in bounded pages rather than loaded a second time.
+        val missing = LinkedHashMap<LightSample, Int>()
+        var firstAt = Long.MAX_VALUE
+        var lastAt = Long.MIN_VALUE
+        for (i in 0 until light.length()) {
+            val row = light.optJSONArray(i) ?: continue
+            val sample = LightSample(
+                at = row.optLong(0),
+                lux = row.optDouble(1, 0.0).toFloat(),
+                screenOn = row.optInt(2) == 1,
+                kind = row.optInt(3, LightSample.KIND_OK),
+                screenMs = row.optLong(4),
+                brightness = row.optInt(5, -1),
+            ).backupKey()
+            missing[sample] = (missing[sample] ?: 0) + 1
+            firstAt = minOf(firstAt, sample.at)
+            lastAt = maxOf(lastAt, sample.at)
+        }
+        if (missing.isEmpty()) return 0
+
+        return db.withTransaction {
+            val dao = db.light()
+            // Match each existing reading at most once, before writing any.
+            // Two identical entries in one backup may be two real readings.
+            var afterId = 0L // Light row IDs are generated by SQLite.
+            while (missing.isNotEmpty()) {
+                val candidates = dao.restoreCandidates(afterId, firstAt, lastAt, LIGHT_RESTORE_BATCH)
+                for (row in candidates) {
+                    val key = row.backupKey()
+                    val count = missing[key] ?: continue
+                    if (count == 1) missing.remove(key) else missing[key] = count - 1
+                }
+                if (candidates.size < LIGHT_RESTORE_BATCH) break
+                afterId = candidates.last().id
+            }
+
+            val batch = ArrayList<LightSample>(LIGHT_RESTORE_BATCH)
+            var added = 0
+            for ((sample, count) in missing) repeat(count) {
+                batch.add(sample)
+                added++
+                if (batch.size == LIGHT_RESTORE_BATCH) {
+                    dao.put(batch)
+                    batch.clear()
+                }
+            }
+            if (batch.isNotEmpty()) dao.put(batch)
+            added
+        }
+    }
+
+    // SQLite and JSON need not preserve the sign of a zero lux reading.
+    private fun LightSample.backupKey(): LightSample =
+        copy(id = 0L, lux = if (lux == 0f) 0f else lux)
 
     // ---- null aware readers ----------------------------------------------
     //

@@ -6,21 +6,19 @@ root=Path(__file__).resolve().parents[1]
 res=root/'app/src/main/res'
 legacy=ET.parse(res/'xml/backup_rules.xml').getroot()
 modern=ET.parse(res/'xml/data_extraction_rules.xml').getroot()
-containers=[legacy,modern.find('cloud-backup'),modern.find('device-transfer')]
-for container in containers:
-    assert container is not None
+assert legacy.tag=='full-backup-content'
+assert modern.tag=='data-extraction-rules'
+assert sorted(child.tag for child in modern)==['cloud-backup','device-transfer']
+for container in [legacy,*modern]:
+    # An include disables default coverage. Excludes outside that file fail FullBackupContent.
+    assert [rule.tag for rule in container]==['include'],container.tag
     includes={(e.get('domain'),e.get('path')) for e in container.findall('include')}
-    excludes={(e.get('domain'),e.get('path')) for e in container.findall('exclude')}
-    assert includes=={('sharedpref','vespian_ui.xml')}
-    assert {('database','.'),('sharedpref','vespian_secrets.xml'),('sharedpref','vespian_secrets_plain.xml')} <= excludes
-    assert 'ikna.db' not in ET.tostring(container).decode()
+    assert includes=={('sharedpref','vespian_ui.xml')},container.tag
     # Simulate only the documented exact-file allowlist semantics, not an OS transport.
     for domain,path,expected in [('sharedpref','vespian_ui.xml',True),('sharedpref','vespian_secrets.xml',False),
        ('sharedpref','vespian_secrets_plain.xml',False),('sharedpref','future_credentials.xml',False),
        ('database','vespian.db',False),('database','vespian.db-wal',False),('file','export.json',False)]:
-        included=(domain,path) in includes
-        excluded=(domain,path) in excludes or (domain,'.') in excludes
-        assert (included and not excluded)==expected
+        assert ((domain,path) in includes)==expected,(container.tag,domain,path)
 main=root/'app/src/main/java/dev/vespian'
 prefs=(main/'Prefs.kt').read_text()
 keys=set(re.findall(r'private const val KEY_[A-Z_]+ = "([a-z_]+)"',prefs))

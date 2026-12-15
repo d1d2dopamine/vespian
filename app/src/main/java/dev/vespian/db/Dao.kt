@@ -70,6 +70,13 @@ interface LightDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(sample: LightSample)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(samples: List<LightSample>)
+
+    // Use the existing primary key to visit each candidate at most once.
+    @Query("SELECT * FROM light WHERE id > :afterId AND at BETWEEN :from AND :to ORDER BY id LIMIT :limit")
+    suspend fun restoreCandidates(afterId: Long, from: Long, to: Long, limit: Int): List<LightSample>
+
     @Query("SELECT * FROM light WHERE at BETWEEN :from AND :to ORDER BY at ASC")
     suspend fun between(from: Long, to: Long): List<LightSample>
 
@@ -110,6 +117,9 @@ interface AnswerDao {
 interface SipDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(sip: Sip): Long
+
+    @Query("SELECT COUNT(*) FROM sips WHERE at = :at AND loggedAt = :loggedAt AND kind = :kind AND slackMinutes = :slackMinutes")
+    suspend fun countBackupMatches(at: Long, loggedAt: Long, kind: Int, slackMinutes: Int): Int
 
     @Update
     suspend fun update(sip: Sip)
