@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.room.withTransaction
 import dev.trial3lib.ui.compat.Button
 import dev.trial3lib.ui.compat.Card
 import dev.trial3lib.ui.compat.CardDefaults
@@ -815,8 +816,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                     mugs = 0
                     lastSip = null
                     scope.launch {
-                        clearDrink(context, coffee = true)
-                        clearSipsToday(context, Sip.KIND_COFFEE)
+                        clearDrink(context, Sip.KIND_COFFEE)
                         onChanged()
                     }
                 }) {
@@ -866,8 +866,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                         cans = 0
                         lastSip = null
                         scope.launch {
-                            clearDrink(context, cans = true)
-                            clearSipsToday(context, Sip.KIND_CAN)
+                            clearDrink(context, Sip.KIND_CAN)
                             onChanged()
                         }
                     }) {
@@ -921,8 +920,7 @@ private fun LogCard(refresh: Int, onChanged: () -> Unit) {
                         doses = 0
                         lastSip = null
                         scope.launch {
-                            clearDrink(context, alcohol = true)
-                            clearSipsToday(context, Sip.KIND_ALCOHOL)
+                            clearDrink(context, Sip.KIND_ALCOHOL)
                             onChanged()
                         }
                     }) {
@@ -1181,19 +1179,6 @@ private fun moodRes(value: Int): Int = when (value) {
 private fun hhmmOf(millis: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 
-// Where the logging day starts: four in the morning, the same boundary the bot
-// and the model use. A cup at one in the morning belongs to the evening it was
-// drunk in, not to the date the clock had just rolled over to.
-private fun logDayStart(): Long {
-    val cal = Calendar.getInstance()
-    if (cal.get(Calendar.HOUR_OF_DAY) < 4) cal.add(Calendar.DAY_OF_YEAR, -1)
-    cal.set(Calendar.HOUR_OF_DAY, 4)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
-    return cal.timeInMillis
-}
-
 // One drink, timed by the tap that recorded it. No slack: pressing the button
 // while drinking is the one case where the app does know the minute.
 private suspend fun logSip(context: Context, kind: Int): Sip? =
@@ -1232,14 +1217,6 @@ private suspend fun dropLastSip(context: Context, kind: Int) {
     }
 }
 
-private suspend fun clearSipsToday(context: Context, kind: Int) {
-    withContext(Dispatchers.IO) {
-        runCatching { Db.get(context).sips().clearSince(logDayStart(), kind) }
-        Engine.invalidate()
-        Commands.refitSoon(context, force = true)
-    }
-}
-
 // A null argument means "leave that field as it is", so a mug never wipes the
 // morning answer and the morning answer never wipes the mugs.
 private suspend fun saveAnswer(
@@ -1267,24 +1244,26 @@ private suspend fun saveAnswer(
     }
 }
 
-private suspend fun clearDrink(
-    context: Context,
-    coffee: Boolean = false,
-    cans: Boolean = false,
-    alcohol: Boolean = false,
-) {
+private suspend fun clearDrink(context: Context, kind: Int) {
+    val now = System.currentTimeMillis()
     withContext(Dispatchers.IO) {
         val db = Db.get(context)
-        val date = Commands.dayKey()
-        val existing = db.answers().byDate(date) ?: return@withContext
-        db.answers().put(
-            existing.copy(
-                mugs = if (coffee) null else existing.mugs,
-                cans = if (cans) null else existing.cans,
-                alcohol = if (alcohol) null else existing.alcohol,
-                at = System.currentTimeMillis(),
-            )
-        )
+        db.withTransaction {
+            val answers = db.answers()
+            val existing = answers.byDate(Commands.dayKey(now))
+            if (existing != null) {
+                answers.put(
+                    existing.copy(
+                        mugs = if (kind == Sip.KIND_COFFEE) null else existing.mugs,
+                        cans = if (kind == Sip.KIND_CAN) null else existing.cans,
+                        alcohol = if (kind == Sip.KIND_ALCOHOL) null else existing.alcohol,
+                        at = now,
+                    )
+                )
+            }
+            // The time correction moves when the drink happened, not which day logged it.
+            db.sips().clearLoggedBetween(Drinks.dayStart(now), now, kind)
+        }
         Engine.invalidate()
         Commands.refitSoon(context, force = true)
     }

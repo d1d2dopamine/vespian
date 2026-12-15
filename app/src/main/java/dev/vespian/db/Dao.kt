@@ -147,8 +147,8 @@ interface SipDao {
     @Query("SELECT COUNT(*) FROM sips WHERE at >= :from AND kind = :kind")
     suspend fun countSince(from: Long, kind: Int): Int
 
-    @Query("DELETE FROM sips WHERE at >= :from AND kind = :kind")
-    suspend fun clearSince(from: Long, kind: Int)
+    @Query("DELETE FROM sips WHERE loggedAt >= :from AND loggedAt <= :through AND kind = :kind")
+    suspend fun clearLoggedBetween(from: Long, through: Long, kind: Int)
 
     /**
      * Rows that cannot be true: no timestamp, or a drink dated in a future
