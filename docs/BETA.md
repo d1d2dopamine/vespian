@@ -71,3 +71,12 @@ Undo in the journal removes the last drink of that type logged since the
 before 04:00. If today's count has no matching timed entry, Undo reduces
 the count without removing a drink logged on an earlier day. Run
 `python3 tools/test-drink-reset.py` for the synthetic SQLite checks.
+
+### Verify nights with short sleep stages
+
+For imports from Health Connect, Vespian adds each recorded stage's full
+duration before converting totals to whole minutes. For example, 320 light
+sleep records of 90 seconds represent eight hours, not 320 minutes. Gaps and
+unknown stages are still not counted as sleep. Without a stage breakdown the
+app still uses the session duration. Existing history is not bulk rewritten;
+the change applies when a session is imported or read again.

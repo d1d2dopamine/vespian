@@ -226,28 +226,7 @@ object HealthRepo {
                     continue
                 }
 
-                var deep = 0L
-                var rem = 0L
-                var awake = 0L
-                var asleep = 0L
-
-                if (s.stages.isEmpty()) {
-                    // No stage breakdown: count the whole session as sleep.
-                    asleep = minutes
-                } else {
-                    for (st in s.stages) {
-                        val m = ChronoUnit.MINUTES.between(st.startTime, st.endTime)
-                        when (st.stage) {
-                            SleepSessionRecord.STAGE_TYPE_DEEP -> { deep += m; asleep += m }
-                            SleepSessionRecord.STAGE_TYPE_REM -> { rem += m; asleep += m }
-                            SleepSessionRecord.STAGE_TYPE_LIGHT,
-                            SleepSessionRecord.STAGE_TYPE_SLEEPING -> asleep += m
-                            SleepSessionRecord.STAGE_TYPE_AWAKE,
-                            SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
-                            SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> awake += m
-                        }
-                    }
-                }
+                val (asleep, deep, rem, awake) = summarizeSleepStages(s.stages, minutes)
 
                 val window = TimeRangeFilter.between(s.startTime, s.endTime)
 
