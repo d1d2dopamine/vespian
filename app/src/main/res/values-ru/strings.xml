@@ -486,10 +486,12 @@
     <string name="d_light_none">Замеров света пока нет. Датчик пишет одно значение каждые пять минут, пока работает служба.</string>
     <string name="d_light_peak">Самый яркий замер</string>
     <string name="d_light_lux">%1$d люкс</string>
-    <string name="d_light_bright">Замеров ярче 1000 люкс</string>
-    <string name="d_light_count">Всего замеров</string>
+    <string name="d_light_bright">Замеров от 1000 люкс</string>
+    <string name="d_light_count">Надёжных замеров</string>
+    <string name="d_light_skipped">Без надёжного замера</string>
+    <string name="d_light_unreliable">Надёжных замеров света за сутки нет.</string>
     <string name="d_light_samples">%1$d</string>
-    <string name="d_light_hint">Высота столбика — насколько этот час мог сдвинуть твои часы, а не сырые люксы. Свет насыщается: 300 люкс — уже половина эффекта от 3000.</string>
+    <string name="d_light_hint">Высота столбика — насколько этот час мог сдвинуть твои часы, а не сырые люксы. Свет насыщается: 300 люкс — уже половина эффекта от 3000. Пустое место — час без надёжных замеров.</string>
 
     <!-- Home screen widget -->
     <string name="p_title">Пульс</string>

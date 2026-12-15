@@ -71,7 +71,6 @@ import dev.vespian.model.ForecastPresentation
 import dev.vespian.model.Engine
 import dev.vespian.model.Filter
 import dev.vespian.model.Forecast
-import dev.vespian.model.Physics
 import dev.vespian.model.PredLog
 import dev.vespian.tg.Commands
 import dev.vespian.ui.LoadState
@@ -82,6 +81,9 @@ import dev.vespian.ui.DriftChart
 import dev.vespian.ui.Histogram
 import dev.vespian.ui.HrChart
 import dev.vespian.ui.LightDay
+import dev.vespian.ui.LightSummary
+import dev.vespian.ui.LIGHT_WINDOW_MS
+import dev.vespian.ui.summarizeLight
 import dev.vespian.ui.NightsChart
 import dev.vespian.ui.RingArc
 import dev.vespian.ui.VespianTheme
@@ -141,10 +143,7 @@ private object UiCache {
     var filter: Filter? = null
     var nights: Int = 0
     var history: List<PredLog.Row>? = null
-    var light: List<Double>? = null
-    var lightSamples: Int = 0
-    var lightPeak: Float = 0f
-    var lightBright: Int = 0
+    var light: LightSummary? = null
     var pulseDays: Int = 1
     var pulse: Pulse? = null
 }
@@ -152,13 +151,7 @@ private object UiCache {
 /** Nights drawn in the history chart. Two weeks, as asked. */
 private const val HISTORY_NIGHTS = 14
 
-/** One day of light, one bar per hour. */
-private const val LIGHT_HOURS = 24
-
 private const val HOUR_MS = 60 * 60 * 1000L
-
-/** Bright enough to matter for the clock. Daylight starts around here. */
-private const val BRIGHT_LUX = 1000f
 
 private fun hhmm(hour: Double): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(Engine.millisOf(hour)))
@@ -1795,9 +1788,6 @@ private fun DataTab(refresh: Int, onChanged: () -> Unit) {
     var lastWake by remember { mutableStateOf<Long?>(null) }
     var lastNight by remember { mutableStateOf<dev.vespian.db.Night?>(null) }
     var light by remember { mutableStateOf(UiCache.light) }
-    var lightSamples by remember { mutableIntStateOf(UiCache.lightSamples) }
-    var lightPeak by remember { mutableStateOf(UiCache.lightPeak) }
-    var lightBright by remember { mutableIntStateOf(UiCache.lightBright) }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -1857,37 +1847,14 @@ private fun DataTab(refresh: Int, onChanged: () -> Unit) {
                 HealthRepo.Status.NEEDS_UPDATE -> R.string.hc_update
                 HealthRepo.Status.NOT_INSTALLED -> R.string.hc_missing
             }
-            // Light of the last twenty four hours, folded into hourly bars.
-            // Bars are drawn by circadian dose, not raw lux: the model reads
-            // light that way, and a linear axis would hide every indoor hour
-            // next to one minute outdoors.
             runCatching {
                 val now = System.currentTimeMillis()
-                val from = now - LIGHT_HOURS * HOUR_MS
-                val samples = withContext(Dispatchers.IO) {
-                    db.light().between(from, now)
+                val summary = withContext(Dispatchers.IO) {
+                    val samples = db.light().between(now - LIGHT_WINDOW_MS, now)
+                    summarizeLight(samples, now)
                 }
-                val sums = DoubleArray(LIGHT_HOURS)
-                val counts = IntArray(LIGHT_HOURS)
-                var peak = 0f
-                var bright = 0
-                samples.forEach { s ->
-                    val idx = (((s.at - from) / HOUR_MS).toInt()).coerceIn(0, LIGHT_HOURS - 1)
-                    sums[idx] = sums[idx] + Physics.dose(s.lux.toDouble())
-                    counts[idx] = counts[idx] + 1
-                    if (s.lux > peak) peak = s.lux
-                    if (s.lux >= BRIGHT_LUX) bright++
-                }
-                light = (0 until LIGHT_HOURS).map { i ->
-                    if (counts[i] == 0) 0.0 else sums[i] / counts[i]
-                }
-                lightSamples = samples.size
-                lightPeak = peak
-                lightBright = bright
-                UiCache.light = light
-                UiCache.lightSamples = lightSamples
-                UiCache.lightPeak = lightPeak
-                UiCache.lightBright = lightBright
+                light = summary
+                UiCache.light = summary
             }
 
             loaded = true
@@ -1979,9 +1946,7 @@ private fun DataTab(refresh: Int, onChanged: () -> Unit) {
         }
     }
 
-    // The light the phone actually saw. This is a measurement, not a model
-    // output: an empty stretch means the sensor was covered or the service was
-    // down, and that is exactly what the flat bars say.
+    // A gap in this chart is missing data, not a reading of darkness.
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -1995,16 +1960,18 @@ private fun DataTab(refresh: Int, onChanged: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
 
-        val bars = light
-        if (bars == null || lightSamples == 0) {
+        val summary = light
+        if (summary == null || summary.trusted == 0) {
             Text(
-                stringResource(R.string.d_light_none),
+                stringResource(
+                    if ((summary?.skipped ?: 0) > 0) R.string.d_light_unreliable else R.string.d_light_none,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             LightDay(
-                doses = bars,
+                doses = summary.doses,
                 barColor = MaterialTheme.colorScheme.secondary,
                 dimColor = MaterialTheme.colorScheme.outlineVariant,
                 baseColor = MaterialTheme.colorScheme.outlineVariant,
@@ -2015,16 +1982,25 @@ private fun DataTab(refresh: Int, onChanged: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             InfoRow(
                 stringResource(R.string.d_light_peak),
-                stringResource(R.string.d_light_lux, lightPeak.roundToInt()),
+                stringResource(R.string.d_light_lux, summary.peakLux.roundToInt()),
             )
             InfoRow(
                 stringResource(R.string.d_light_bright),
-                stringResource(R.string.d_light_samples, lightBright),
+                stringResource(R.string.d_light_samples, summary.bright),
             )
             InfoRow(
                 stringResource(R.string.d_light_count),
-                stringResource(R.string.d_light_samples, lightSamples),
+                stringResource(R.string.d_light_samples, summary.trusted),
             )
+        }
+        if (summary != null && summary.skipped > 0) {
+            Spacer(Modifier.height(8.dp))
+            InfoRow(
+                stringResource(R.string.d_light_skipped),
+                stringResource(R.string.d_light_samples, summary.skipped),
+            )
+        }
+        if (summary != null && summary.trusted > 0) {
             Spacer(Modifier.height(8.dp))
             Text(
                 stringResource(R.string.d_light_hint),

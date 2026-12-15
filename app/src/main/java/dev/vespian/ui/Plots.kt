@@ -262,7 +262,7 @@ fun HrChart(
 // the clock, not by the raw number of lux.
 @Composable
 fun LightDay(
-    doses: List<Double>,
+    doses: List<Double?>,
     barColor: Color,
     dimColor: Color,
     baseColor: Color,
@@ -279,7 +279,7 @@ fun LightDay(
             strokeWidth = 2f,
         )
         doses.forEachIndexed { i, d ->
-            val v = d.coerceIn(0.0, 1.0)
+            val v = d?.coerceIn(0.0, 1.0) ?: return@forEachIndexed
             val h = max((size.height * v).toFloat(), 2f)
             drawRect(
                 color = if (v < 0.02) dimColor else barColor,
