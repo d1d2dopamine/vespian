@@ -479,7 +479,7 @@
     <string name="f_hist_score_v">%1$d из %2$d</string>
     <string name="f_hist_miss">Обычный промах</string>
     <string name="f_hist_miss_v">%1$d мин</string>
-    <string name="f_hist_hint">Полоса — окно, которое модель обещала в тот вечер, точка — когда ты реально уснул. Ночи без полосы записаны до того, как приложение начало сохранять прогнозы.</string>
+    <string name="f_hist_hint">Точки сравнивают время засыпания, а не даты. Поздний вечер и время сразу после полуночи находятся рядом. Полоса показывает сохранённое окно прогноза, если оно есть.</string>
 
     <!-- Light over the last day -->
     <string name="d_light">Свет за сутки</string>

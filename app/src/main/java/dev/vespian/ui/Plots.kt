@@ -116,10 +116,16 @@ fun NightsChart(
     Canvas(modifier = modifier) {
         if (actual.isEmpty()) return@Canvas
 
-        val values = mutableListOf<Double>()
-        values.addAll(actual)
-        predLow.filterNotNull().forEach { values.add(it) }
-        predHigh.filterNotNull().forEach { values.add(it) }
+        val nights = actual.mapIndexed { i, hour ->
+            nightChartPoint(hour, predLow.getOrNull(i), predHigh.getOrNull(i))
+        }
+        val values = buildList {
+            for (night in nights) {
+                add(night.actual)
+                night.low?.let(::add)
+                night.high?.let(::add)
+            }
+        }
         val lo = values.min() - 0.5
         val hi = values.max() + 0.5
         val span = max(hi - lo, 1.0)
@@ -129,7 +135,7 @@ fun NightsChart(
             drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
         }
 
-        val slot = size.width / actual.size
+        val slot = size.width / nights.size
         // A thin capsule, not a fat block. Fourteen of these sit side by side,
         // so anything wider turns the chart into a wall.
         val barWidth = (slot * 0.18f).coerceIn(3f, 7f)
@@ -140,11 +146,11 @@ fun NightsChart(
         fun py(v: Double): Float =
             size.height - (((v - lo) / span) * size.height).toFloat()
 
-        actual.indices.forEach { i ->
+        nights.forEachIndexed { i, night ->
             val cx = slot * i + slot / 2f
-            val low = predLow.getOrNull(i)
-            val high = predHigh.getOrNull(i)
-            val point = actual[i]
+            val low = night.low
+            val high = night.high
+            val point = night.actual
 
             if (low != null && high != null) {
                 val top = py(high)
