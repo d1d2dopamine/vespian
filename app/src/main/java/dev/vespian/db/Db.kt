@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ModelState::class,
         Meta::class,
     ],
-    version = 6,
+    version = Db.SCHEMA_VERSION,
     exportSchema = false,
 )
 abstract class Db : RoomDatabase() {
@@ -32,6 +32,7 @@ abstract class Db : RoomDatabase() {
     abstract fun meta(): MetaDao
 
     companion object {
+        const val SCHEMA_VERSION = 7
 
         /**
          * Adds the all day heart rate table.
@@ -136,6 +137,16 @@ abstract class Db : RoomDatabase() {
             }
         }
 
+        /**
+         * Match fresh installs and databases that gained this index in 4→5.
+         * Create it for fresh v5/v6 databases without rewriting any rows.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sips_at` ON `sips` (`at`)")
+            }
+        }
+
         @Volatile
         private var instance: Db? = null
 
@@ -145,7 +156,10 @@ abstract class Db : RoomDatabase() {
                     context.applicationContext,
                     Db::class.java,
                     "vespian.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(
+                    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                    MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                )
                     .build()
                     .also { instance = it }
             }

@@ -75,7 +75,7 @@ object Backup {
         root.put("format", FORMAT)
         root.put("backup_version", FORMAT_VERSION)
         root.put("app_version", BuildConfig.VERSION_NAME)
-        root.put("schema_version", 6)
+        root.put("schema_version", Db.SCHEMA_VERSION)
         root.put("created_at_utc", Instant.ofEpochMilli(now).toString())
         root.put("time_zone", ZoneId.systemDefault().id)
         root.put(

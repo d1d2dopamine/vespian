@@ -43,6 +43,7 @@ class Db {
     fun model(): ModelDao = dao { method, _ -> check(method == "get"); null }
 
     companion object {
+        const val SCHEMA_VERSION = 7
         var current = Db()
 
         @Suppress("UNUSED_PARAMETER")

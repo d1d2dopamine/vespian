@@ -1,6 +1,7 @@
 package dev.vespian.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** One night. dateKey is the local date of the wake-up, "yyyy-MM-dd". */
@@ -119,7 +120,7 @@ data class Answer(
  *   pretending to know the minute. A vague dose spread wide is honest; a vague
  *   dose treated as exact teaches the model a lie it cannot detect.
  */
-@Entity(tableName = "sips")
+@Entity(tableName = "sips", indices = [Index(value = ["at"])])
 data class Sip(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val at: Long,
