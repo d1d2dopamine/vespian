@@ -38,6 +38,14 @@
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
+    <!-- Optional on-device sleep bridge (fail-closed until enabled by user in Settings). -->
+    <permission
+        android:name="dev.vespian.permission.READ_SLEEP_BRIDGE"
+        android:protectionLevel="normal" />
+    <permission
+        android:name="dev.vespian.permission.WRITE_SLEEP_BRIDGE"
+        android:protectionLevel="normal" />
+
     <uses-feature android:name="android.hardware.sensor.light" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
@@ -159,5 +167,13 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_forecast_info" />
         </receiver>
+
+        <!-- Fail-closed local-first sleep bridge (docs/LOCAL-BRIDGE.md). Disabled by default. -->
+        <provider
+            android:name=".bridge.SleepBridgeProvider"
+            android:authorities="dev.vespian.bridge"
+            android:exported="true"
+            android:readPermission="dev.vespian.permission.READ_SLEEP_BRIDGE"
+            android:writePermission="dev.vespian.permission.WRITE_SLEEP_BRIDGE" />
     </application>
 </manifest>

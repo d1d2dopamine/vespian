@@ -64,6 +64,7 @@ import dev.trial3lib.ui.compat.Switch
 import dev.trial3lib.ui.compat.Text
 import dev.trial3lib.ui.compat.TextButton
 import dev.trial3lib.ui.compat.TopAppBar
+import dev.vespian.bridge.SleepBridgeState
 import dev.vespian.db.Db
 import dev.vespian.db.Meta
 import dev.vespian.diag.SelfTest
@@ -198,6 +199,7 @@ internal fun SettingsScreen(onBack: (() -> Unit)?) {
     var svcBeat by remember { mutableStateOf<Long?>(null) }
     var svcDown by remember { mutableStateOf<Long?>(null) }
     var copied by remember { mutableStateOf(false) }
+    var bridgeEnabled by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val db = Db.get(context)
@@ -206,6 +208,7 @@ internal fun SettingsScreen(onBack: (() -> Unit)?) {
             svcSince = db.meta().get(LightService.K_SINCE)?.toLongOrNull()
             svcBeat = db.meta().get(LightService.K_BEAT)?.toLongOrNull()
             svcDown = db.meta().get(Watchdog.K_DOWN_AT)?.toLongOrNull()
+            bridgeEnabled = SleepBridgeState.isEnabled(context)
         }
     }
 
@@ -768,6 +771,32 @@ internal fun SettingsScreen(onBack: (() -> Unit)?) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            Section(stringResource(R.string.settings_local_bridge)) {
+                Text(
+                    stringResource(R.string.local_bridge_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.local_bridge_toggle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = bridgeEnabled,
+                        onCheckedChange = { next ->
+                            bridgeEnabled = next
+                            scope.launch { SleepBridgeState.setEnabled(context, next) }
+                        },
+                    )
+                }
             }
 
             // ---- about ----------------------------------------------------------
