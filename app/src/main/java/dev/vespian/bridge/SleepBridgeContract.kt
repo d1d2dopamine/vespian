@@ -3,12 +3,11 @@ package dev.vespian.bridge
 import dev.vespian.db.Nap
 import dev.vespian.db.Night
 import dev.vespian.model.Forecast
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * Pure JSON serialization and validation for the open on-device `vespian-sleep-v1`
- * and `screen-activity-v1` local bridge schemas.
+ * Pure-JVM JSON serialization and validation for the open on-device `vespian-sleep-v1`
+ * and `screen-activity-v1` local bridge schemas (zero Android `org.json` runtime dependency
+ * so unit tests run identically on JVM and Android).
  */
 object SleepBridgeContract {
     const val AUTHORITY: String = "dev.vespian.bridge"
@@ -39,91 +38,127 @@ object SleepBridgeContract {
         naps: List<Nap>,
         forecast: Forecast?,
     ): String {
-        val root = JSONObject()
-        root.put("schema", SCHEMA_SLEEP_V1)
-        root.put("schema_version", SCHEMA_VERSION)
-        root.put("app_version", appVersion)
-        root.put("generated_at_ms", generatedAtMs)
-        root.put("time_zone", timeZoneId)
+        val sb = StringBuilder(2048)
+        sb.append('{')
+        sb.append("\"schema\":").append(q(SCHEMA_SLEEP_V1))
+        sb.append(",\"schema_version\":").append(SCHEMA_VERSION)
+        sb.append(",\"app_version\":").append(q(appVersion))
+        sb.append(",\"generated_at_ms\":").append(generatedAtMs)
+        sb.append(",\"time_zone\":").append(q(timeZoneId))
 
-        val nightsArr = JSONArray()
-        for (n in nights.sortedBy { it.dateKey }) {
-            val o = JSONObject()
-            o.put("date_key", n.dateKey)
-            o.put("sleep_start_ms", n.sleepStart)
-            o.put("sleep_end_ms", n.sleepEnd)
-            o.put("minutes_asleep", n.minutesAsleep)
-            o.put("minutes_deep", n.minutesDeep)
-            o.put("minutes_rem", n.minutesRem)
-            o.put("minutes_awake", n.minutesAwake)
-            o.put("hr_min", n.hrMin ?: JSONObject.NULL)
-            o.put("hr_min_at_ms", n.hrMinAt ?: JSONObject.NULL)
-            o.put("hr_mean", n.hrMean ?: JSONObject.NULL)
-            o.put("spo2_mean", n.spo2Mean?.toDouble() ?: JSONObject.NULL)
-            o.put("source", n.source)
-            nightsArr.put(o)
+        sb.append(",\"nights\":[")
+        val sortedNights = nights.sortedBy { it.dateKey }
+        for (i in sortedNights.indices) {
+            if (i > 0) sb.append(',')
+            val n = sortedNights[i]
+            sb.append('{')
+            sb.append("\"date_key\":").append(q(n.dateKey))
+            sb.append(",\"sleep_start_ms\":").append(n.sleepStart)
+            sb.append(",\"sleep_end_ms\":").append(n.sleepEnd)
+            sb.append(",\"minutes_asleep\":").append(n.minutesAsleep)
+            sb.append(",\"minutes_deep\":").append(n.minutesDeep)
+            sb.append(",\"minutes_rem\":").append(n.minutesRem)
+            sb.append(",\"minutes_awake\":").append(n.minutesAwake)
+            sb.append(",\"hr_min\":").append(n.hrMin?.toString() ?: "null")
+            sb.append(",\"hr_min_at_ms\":").append(n.hrMinAt?.toString() ?: "null")
+            sb.append(",\"hr_mean\":").append(n.hrMean?.toString() ?: "null")
+            sb.append(",\"spo2_mean\":").append(n.spo2Mean?.let { round2(it.toDouble()).toString() } ?: "null")
+            sb.append(",\"source\":").append(q(n.source))
+            sb.append('}')
         }
-        root.put("nights", nightsArr)
+        sb.append(']')
 
-        val napsArr = JSONArray()
-        for (nap in naps.sortedBy { it.start }) {
-            if (nap.end <= nap.start) continue
-            val o = JSONObject()
-            o.put("start_ms", nap.start)
-            o.put("end_ms", nap.end)
-            o.put("minutes", nap.minutes)
-            o.put("source", nap.source)
-            napsArr.put(o)
+        sb.append(",\"naps\":[")
+        val validNaps = naps.filter { it.end > it.start }.sortedBy { it.start }
+        for (i in validNaps.indices) {
+            if (i > 0) sb.append(',')
+            val nap = validNaps[i]
+            sb.append('{')
+            sb.append("\"start_ms\":").append(nap.start)
+            sb.append(",\"end_ms\":").append(nap.end)
+            sb.append(",\"minutes\":").append(nap.minutes)
+            sb.append(",\"source\":").append(q(nap.source))
+            sb.append('}')
         }
-        root.put("naps", napsArr)
+        sb.append(']')
 
         if (forecast != null && forecast.nights > 0) {
-            val f = JSONObject()
-            f.put("computed_at_ms", forecast.computedAt ?: generatedAtMs)
-            f.put("nights_used", forecast.nights)
-            f.put("onset_low_hour", round2(forecast.onset.low))
-            f.put("onset_median_hour", round2(forecast.onset.median))
-            f.put("onset_high_hour", round2(forecast.onset.high))
-            f.put("wake_median_hour", round2(forecast.wake.median))
-            f.put("drift_per_day_hours", round2(forecast.driftPerDay))
-            root.put("forecast", f)
+            sb.append(",\"forecast\":{")
+            sb.append("\"computed_at_ms\":").append(forecast.computedAt ?: generatedAtMs)
+            sb.append(",\"nights_used\":").append(forecast.nights)
+            sb.append(",\"onset_low_hour\":").append(round2(forecast.onset.low))
+            sb.append(",\"onset_median_hour\":").append(round2(forecast.onset.median))
+            sb.append(",\"onset_high_hour\":").append(round2(forecast.onset.high))
+            sb.append(",\"wake_median_hour\":").append(round2(forecast.wake.median))
+            sb.append(",\"drift_per_day_hours\":").append(round2(forecast.driftPerDay))
+            sb.append('}')
         }
 
-        return root.toString()
+        sb.append('}')
+        return sb.toString()
     }
 
+    private val SCHEMA_RE = Regex("\"schema\"\\s*:\\s*\"([^\"]+)\"")
+    private val DAYS_ARRAY_RE = Regex("\"days\"\\s*:\\s*\\[(.*)]", setOf(RegexOption.DOT_MATCHES_ALL))
+    private val OBJECT_RE = Regex("\\{[^{}]*}")
+    private val DATE_KEY_RE = Regex("\"date_key\"\\s*:\\s*\"(\\d{4}-\\d{2}-\\d{2})\"")
+    private val OFF_MS_RE = Regex("\"last_screen_off_ms\"\\s*:\\s*(\\d+)")
+    private val ON_MS_RE = Regex("\"first_screen_on_ms\"\\s*:\\s*(\\d+)")
+    private val CHECKS_RE = Regex("\"night_checks\"\\s*:\\s*(\\d+)")
+
     fun parseScreenSignals(payloadJson: String): List<ScreenDaySignal>? {
-        val root = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
-        if (root.optString("schema") != SCHEMA_SCREEN_V1) return null
-        val days = root.optJSONArray("days") ?: return null
-        val out = ArrayList<ScreenDaySignal>(minOf(days.length(), MAX_SCREEN_SIGNAL_DAYS))
-        val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
-        for (i in 0 until minOf(days.length(), MAX_SCREEN_SIGNAL_DAYS)) {
-            val item = days.optJSONObject(i) ?: continue
-            val dateKey = item.optString("date_key")
-            if (!dateRegex.matches(dateKey)) continue
-            val offMs = if (item.isNull("last_screen_off_ms")) null else item.optLong("last_screen_off_ms", -1L).takeIf { it > 0L }
-            val onMs = if (item.isNull("first_screen_on_ms")) null else item.optLong("first_screen_on_ms", -1L).takeIf { it > 0L }
-            val checks = item.optInt("night_checks", 0).coerceIn(0, 500)
+        val trimmed = payloadJson.trim()
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+        val schema = SCHEMA_RE.find(trimmed)?.groupValues?.getOrNull(1) ?: return null
+        if (schema != SCHEMA_SCREEN_V1) return null
+        val daysBody = DAYS_ARRAY_RE.find(trimmed)?.groupValues?.getOrNull(1) ?: return null
+
+        val out = ArrayList<ScreenDaySignal>()
+        for (match in OBJECT_RE.findAll(daysBody)) {
+            if (out.size >= MAX_SCREEN_SIGNAL_DAYS) break
+            val item = match.value
+            val dateKey = DATE_KEY_RE.find(item)?.groupValues?.getOrNull(1) ?: continue
+            val offMs = OFF_MS_RE.find(item)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+            val onMs = ON_MS_RE.find(item)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+            val checks = (CHECKS_RE.find(item)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0).coerceIn(0, 500)
             out.add(ScreenDaySignal(dateKey, offMs, onMs, checks))
         }
         return out
     }
 
     fun encodeScreenSignals(signals: List<ScreenDaySignal>): String {
-        val root = JSONObject()
-        root.put("schema", SCHEMA_SCREEN_V1)
-        val arr = JSONArray()
-        for (s in signals.sortedBy { it.dateKey }.takeLast(MAX_SCREEN_SIGNAL_DAYS)) {
-            val o = JSONObject()
-            o.put("date_key", s.dateKey)
-            o.put("last_screen_off_ms", s.lastScreenOffMs ?: JSONObject.NULL)
-            o.put("first_screen_on_ms", s.firstScreenOnMs ?: JSONObject.NULL)
-            o.put("night_checks", s.nightChecks)
-            arr.put(o)
+        val sb = StringBuilder(512)
+        sb.append("{\"schema\":").append(q(SCHEMA_SCREEN_V1)).append(",\"days\":[")
+        val sorted = signals.sortedBy { it.dateKey }.takeLast(MAX_SCREEN_SIGNAL_DAYS)
+        for (i in sorted.indices) {
+            if (i > 0) sb.append(',')
+            val s = sorted[i]
+            sb.append('{')
+            sb.append("\"date_key\":").append(q(s.dateKey))
+            sb.append(",\"last_screen_off_ms\":").append(s.lastScreenOffMs?.toString() ?: "null")
+            sb.append(",\"first_screen_on_ms\":").append(s.firstScreenOnMs?.toString() ?: "null")
+            sb.append(",\"night_checks\":").append(s.nightChecks)
+            sb.append('}')
         }
-        root.put("days", arr)
-        return root.toString()
+        sb.append("]}")
+        return sb.toString()
+    }
+
+    private fun q(value: String): String {
+        val sb = StringBuilder(value.length + 2)
+        sb.append('"')
+        for (ch in value) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (ch.code < 0x20) sb.append(' ') else sb.append(ch)
+            }
+        }
+        sb.append('"')
+        return sb.toString()
     }
 
     private fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
